@@ -1,0 +1,9 @@
+flask>=3.0
+torch
+timm
+numpy
+opencv-python<5
+pillow
+librosa
+soundfile
+scipy

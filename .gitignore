@@ -1,0 +1,20 @@
+# Python bytecode & environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Environment & secrets
+.env
+
+# Local database & runtime artifacts
+synthshield.db
+
+# Extracted checkpoint folder (covered by best_lcnn_lfcc.pth)
+models/audio/best_lcnn_lfcc/
+
+# OS files
+.DS_Store
+Thumbs.db
