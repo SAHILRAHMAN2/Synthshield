@@ -365,6 +365,7 @@ video.addEventListener('play', () => { if (S.mode === 'file') { S.ended = false;
 video.addEventListener('pause', () => { if (S.mode === 'file') $('#btnPlay').textContent = 'Play'; });
 
 $('#btnCam').onclick = () => { if (Q.active) cancelBatch(); startCamera(); };
+$('#anyIn').onchange = e => { if (e.target.files.length) enqueueFiles(e.target.files); e.target.value = ''; };
 $('#imgIn').onchange = e => { if (e.target.files.length) enqueueFiles(e.target.files, 'image'); e.target.value = ''; };
 $('#audIn').onchange = e => { if (e.target.files.length) enqueueFiles(e.target.files, 'audio'); e.target.value = ''; };
 $('#fileIn').onchange = e => { if (e.target.files.length) enqueueFiles(e.target.files, 'video'); e.target.value = ''; };
@@ -382,25 +383,39 @@ audioEl.addEventListener('play', () => { if (S.mode === 'audio') { ensureAudio()
 audioEl.addEventListener('pause', () => { if (S.mode === 'audio') $('#btnPlay').textContent = 'Play'; });
 
 let dragDepth = 0;
-const panelDrop = stage.closest('.video-panel') || stage;
-panelDrop.addEventListener('dragenter', e => {
-  if (!e.dataTransfer || !e.dataTransfer.types || ![...e.dataTransfer.types].includes('Files')) return;
-  e.preventDefault(); dragDepth++; stage.classList.add('dragover'); dropZone.classList.remove('hidden');
+const hasDraggedFiles = e => {
+  const dt = e.dataTransfer;
+  if (!dt) return false;
+  const types = dt.types ? Array.from(dt.types) : [];
+  return types.includes('Files') || types.includes('application/x-moz-file');
+};
+const showDropOverlay = () => { stage.classList.add('dragover'); dropZone.classList.remove('hidden'); };
+const hideDropOverlay = () => { dragDepth = 0; stage.classList.remove('dragover'); dropZone.classList.add('hidden'); };
+
+window.addEventListener('dragenter', e => {
+  if (!hasDraggedFiles(e)) return;
+  e.preventDefault();
+  dragDepth++;
+  showDropOverlay();
 });
-panelDrop.addEventListener('dragover', e => {
-  if (!e.dataTransfer || !e.dataTransfer.types || ![...e.dataTransfer.types].includes('Files')) return;
-  e.preventDefault(); e.dataTransfer.dropEffect = 'copy';
+window.addEventListener('dragover', e => {
+  if (!hasDraggedFiles(e)) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  showDropOverlay();
 });
-panelDrop.addEventListener('dragleave', e => {
+window.addEventListener('dragleave', e => {
+  if (!hasDraggedFiles(e)) return;
   dragDepth = Math.max(0, dragDepth - 1);
-  if (dragDepth === 0) { stage.classList.remove('dragover'); dropZone.classList.add('hidden'); }
+  if (dragDepth === 0 || (!e.relatedTarget && e.clientX <= 0 && e.clientY <= 0)) hideDropOverlay();
 });
-panelDrop.addEventListener('drop', e => {
-  e.preventDefault(); dragDepth = 0; stage.classList.remove('dragover'); dropZone.classList.add('hidden');
+window.addEventListener('drop', e => {
+  e.preventDefault();
+  hideDropOverlay();
   if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) enqueueFiles(e.dataTransfer.files);
 });
-window.addEventListener('dragover', e => e.preventDefault());
-window.addEventListener('drop', e => e.preventDefault());
+window.addEventListener('dragend', hideDropOverlay);
+window.addEventListener('blur', hideDropOverlay);
 
 /* ====================================================================== audio model */
 const audioOK = () => !!(serverInfo && serverInfo.models && serverInfo.models.audio.loaded);

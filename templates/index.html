@@ -6,7 +6,7 @@
 <title>SYNTHSHIELD // Deepfake Detector &amp; Forensics</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='5') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='6') }}">
 </head>
 <body>
 
@@ -57,14 +57,12 @@
             <div class="scan-tag" id="scanTag">SCANNING BIOMETRIC VECTORS…</div>
           </div>
           <div class="idle-msg" id="idle">
-            <div class="big">NO SIGNAL</div>
-            <div>Start the live camera, load an image/audio/video file, or drag &amp; drop media here.</div>
-          </div>
-          <div class="drop-zone hidden" id="dropZone">
-            <div class="dz-box">
-              <div class="dz-title">DROP MEDIA TO ANALYZE</div>
-              <div class="dz-sub">Drop one or multiple files · Images (JPG, PNG, WEBP) · Audio (WAV, MP3, OGG, M4A, FLAC) · Video (MP4, WEBM, MOV)</div>
-            </div>
+            <label class="idle-drop" for="anyIn" title="Drag &amp; drop files here or click to browse">
+              <div class="big">DRAG &amp; DROP MEDIA</div>
+              <div class="idle-sub">Drop an image, audio, or video file anywhere here — or <b>click to browse</b></div>
+              <div class="idle-fmt">Images (JPG, PNG, WEBP) · Audio (WAV, MP3, OGG, M4A, FLAC) · Video (MP4, WEBM, MOV)</div>
+            </label>
+            <input type="file" id="anyIn" accept="image/*,audio/*,video/*" multiple hidden>
           </div>
           <div class="chips" id="chips">
             <button class="chip on" data-layer="heat">Artifact Heatmap <b>[ON]</b></button>
@@ -277,9 +275,15 @@
     <div id="mBody"></div>
   </div>
 </div>
+<div class="drop-zone hidden" id="dropZone">
+  <div class="dz-box">
+    <div class="dz-title">DROP MEDIA TO ANALYZE</div>
+    <div class="dz-sub">Drop one or multiple files · Images (JPG, PNG, WEBP) · Audio (WAV, MP3, OGG, M4A, FLAC) · Video (MP4, WEBM, MOV)</div>
+  </div>
+</div>
 <div class="toast hidden" id="toast"></div>
 <canvas id="grab" hidden></canvas>
 
-<script src="{{ url_for('static', filename='app.js', v='5') }}"></script>
+<script src="{{ url_for('static', filename='app.js', v='6') }}"></script>
 </body>
 </html>
