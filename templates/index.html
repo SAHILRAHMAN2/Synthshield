@@ -6,13 +6,18 @@
 <title>SYNTHSHIELD // Deepfake Detector &amp; Forensics</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='7') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='11') }}">
 </head>
 <body>
+<div class="ambient-bg" aria-hidden="true">
+  <div class="orb o1"></div>
+  <div class="orb o2"></div>
+  <div class="orb o3"></div>
+</div>
 
 <header class="top">
   <div class="brand">
-    <div class="logo">&#9670;</div>
+    <a href="{{ url_for('index') }}" class="logo-link" title="Back to SynthShield Landing Page"><div class="logo">&#9670;</div></a>
     <div>
       <div class="title">SYNTHSHIELD <span class="slash">//</span> Deepfake Detector &amp; Forensics <span class="ver">v3.2</span></div>
       <div class="file" id="fileName">Analysis: —</div>
@@ -23,6 +28,12 @@
     <div class="badge idle" id="alertBadge">STANDBY</div>
   </div>
   <div class="head-actions">
+    <label class="glass-ctrl" title="Adjust Liquid Glass blur, translucency, and edge shine">
+      <span>Glass</span>
+      <input id="glassSlider" type="range" min="0" max="100" value="55">
+      <b id="glassPct">55%</b>
+    </label>
+    <button class="btn theme-btn" id="btnTheme" title="Switch Cream / Obsidian Glass theme">Obsidian</button>
     <button class="btn" id="btnForensic">Interactive Forensic View</button>
     <button class="btn primary" id="btnExport">Export Report</button>
     <div class="threat" id="threat" title="Threat severity">
@@ -83,6 +94,7 @@
           <input type="file" id="fileIn" accept="video/*" multiple hidden>
           <label class="btn primary" for="batchIn" title="Select images, audio, and videos together in one batch">Batch Mix…</label>
           <input type="file" id="batchIn" accept="image/*,audio/*,video/*" multiple hidden>
+          <button class="btn" id="btnUrl" title="Fetch and analyze a direct image, audio, or video URL">Scan URL…</button>
           <button class="btn" id="btnPlay" disabled>Pause</button>
           <button class="btn danger" id="btnStop" disabled>Stop</button>
           <span class="dim small" id="timeInfo">00:00</span>
@@ -180,7 +192,7 @@
           <div class="card" id="card-lip"><div class="cn">Lip-Sync &amp; Audio Clone</div><div class="val">N/A</div><div class="lvl">—</div><div class="bar"><i></i></div><div class="note">Audio model</div></div>
           <div class="card" id="card-gen"><div class="cn">Generative Artifacts</div><div class="val">N/A</div><div class="lvl">—</div><div class="bar"><i></i></div><div class="note">Video model</div></div>
           <div class="card" id="card-bio"><div class="cn">Biological Inconsistency (PPG/Pulse)</div><div class="val">N/A</div><div class="lvl">—</div><div class="bar"><i></i></div><div class="note">Heuristic · needs ~10 s of video</div></div>
-          <div class="card" id="card-sync"><div class="cn">Audio-Video Desync</div><div class="val">N/A</div><div class="lvl">NOT CONNECTED</div><div class="bar"><i></i></div><div class="note">Needs lip-sync / voice model</div></div>
+          <div class="card" id="card-sync"><div class="cn">Audio-Video Desync</div><div class="val">N/A</div><div class="lvl">—</div><div class="bar"><i></i></div><div class="note">Heuristic · mouth motion vs. audio envelope</div></div>
         </div>
       </div>
     </div>
@@ -287,6 +299,6 @@
 <div class="toast hidden" id="toast"></div>
 <canvas id="grab" hidden></canvas>
 
-<script src="{{ url_for('static', filename='app.js', v='7') }}"></script>
+<script src="{{ url_for('static', filename='app.js', v='11') }}"></script>
 </body>
 </html>

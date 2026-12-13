@@ -12,10 +12,17 @@ Each model is optional: a missing one just shows N/A in the UI.
 """
 import base64
 import io
+import ipaddress
 import json
+import mimetypes
 import os
+import re
+import socket
 import threading
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 import uuid
 
 import cv2
@@ -46,6 +53,7 @@ device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024 * 1024
 app.config["SEND_FILE_MAX_AGE_DEFAULT"] = 0
+app.config["TEMPLATES_AUTO_RELOAD"] = True
 lock = threading.Lock()
 
 MODELS = {
@@ -239,6 +247,11 @@ def region_score(cam96, r0, r1, c0, c1):
 # --------------------------------------------------------------------------- routes
 @app.get("/")
 def index():
+    return render_template("landing.html")
+
+
+@app.get("/detect")
+def detect():
     return render_template("index.html")
 
 
@@ -413,32 +426,195 @@ def audio():
                    score=score, threshold=m["thr"])
 
 
+MAX_FETCH_BYTES = 150 * 1024 * 1024
+MEDIA_EXTS = (
+    ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".tiff", ".tif",
+    ".wav", ".mp3", ".ogg", ".flac", ".m4a", ".aac", ".opus", ".wma",
+    ".mp4", ".webm", ".mov", ".mkv", ".avi", ".m4v",
+)
+
+
+def _validate_public_url(raw_url):
+    parsed = urllib.parse.urlsplit((raw_url or "").strip())
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.hostname:
+        raise ValueError("URL must start with http:// or https://")
+    host = parsed.hostname
+    try:
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except socket.gaierror as e:
+        raise ValueError(f"Could not resolve host '{host}': {e}") from e
+    if not infos:
+        raise ValueError(f"No IP address resolved for '{host}'")
+    for info in infos:
+        ip_str = info[4][0].split("%")[0]
+        ip = ipaddress.ip_address(ip_str)
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
+            raise ValueError("Private, loopback, or reserved network addresses are blocked")
+    return parsed.geturl()
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _validate_public_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _extract_c2pa_details(raw_bytes, mime_hint=None):
+    """Run cryptographic C2PA manifest verification using c2pa-python if installed."""
+    try:
+        import c2pa as c2pa_lib
+    except ImportError:
+        return {"available": False, "error": "c2pa-python not installed"}
+
+    reader = None
+    try:
+        if mime_hint:
+            try:
+                reader = c2pa_lib.Reader.try_create(mime_hint, io.BytesIO(raw_bytes))
+            except Exception:
+                reader = None
+        if reader is None:
+            reader = c2pa_lib.Reader.try_create(io.BytesIO(raw_bytes))
+        if reader is None:
+            return {"available": True, "sdk_version": getattr(c2pa_lib, "__version__", ""), "has_manifest": False}
+
+        with reader:
+            active = reader.get_active_manifest() or {}
+            v_state = reader.get_validation_state()
+            v_results = reader.get_validation_results()
+            embedded = reader.is_embedded()
+            remote_url = reader.get_remote_url()
+
+        sig = active.get("signature_info") or {}
+        gen_info = active.get("claim_generator_info") or []
+        gen_name = None
+        if isinstance(gen_info, list) and gen_info:
+            g0 = gen_info[0] or {}
+            gen_name = g0.get("name") or g0.get("product")
+        gen_name = gen_name or active.get("claim_generator")
+
+        actions = []
+        for a in active.get("assertions") or []:
+            lbl = a.get("label") or ""
+            data = a.get("data") or {}
+            if lbl.startswith("c2pa.actions") and isinstance(data, dict):
+                for act in data.get("actions") or []:
+                    if isinstance(act, dict) and act.get("action"):
+                        item = act["action"]
+                        if act.get("digitalSourceType"):
+                            item += f" ({str(act['digitalSourceType']).rsplit('/', 1)[-1]})"
+                        actions.append(item)
+            elif lbl:
+                actions.append(lbl)
+
+        return {
+            "available": True,
+            "sdk_version": getattr(c2pa_lib, "__version__", ""),
+            "has_manifest": True,
+            "validation_state": v_state,
+            "validation_results": v_results,
+            "title": active.get("title"),
+            "generator": gen_name,
+            "signer": {
+                "issuer": sig.get("issuer"),
+                "common_name": sig.get("common_name"),
+                "time": sig.get("time"),
+                "alg": sig.get("alg"),
+            },
+            "assertions": actions[:12],
+            "embedded": embedded,
+            "remote_url": remote_url,
+        }
+    except Exception as e:
+        return {"available": True, "sdk_version": getattr(c2pa_lib, "__version__", ""), "error": str(e)[:300]}
+
+
+@app.post("/api/fetch_url")
+def fetch_url():
+    """Fetch a direct public image/audio/video URL safely for local analysis."""
+    payload = request.get_json(silent=True) or {}
+    raw_url = payload.get("url") or request.form.get("url") or ""
+    try:
+        safe_url = _validate_public_url(raw_url)
+    except ValueError as e:
+        return jsonify(ok=False, error=str(e)), 400
+
+    opener = urllib.request.build_opener(_SafeRedirectHandler)
+    req = urllib.request.Request(safe_url, headers={"User-Agent": "SynthShield/3.2"})
+    try:
+        with opener.open(req, timeout=25) as resp:
+            ctype = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            clen = resp.headers.get("Content-Length")
+            if clen and clen.isdigit() and int(clen) > MAX_FETCH_BYTES:
+                return jsonify(ok=False, error=f"Remote file exceeds {MAX_FETCH_BYTES // (1024 * 1024)} MB limit"), 413
+
+            chunks = []
+            total = 0
+            while True:
+                chunk = resp.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_FETCH_BYTES:
+                    return jsonify(ok=False, error=f"Remote file exceeds {MAX_FETCH_BYTES // (1024 * 1024)} MB limit"), 413
+                chunks.append(chunk)
+            final_url = resp.geturl()
+    except urllib.error.HTTPError as e:
+        return jsonify(ok=False, error=f"Remote server returned HTTP {e.code}"), 502
+    except Exception as e:
+        return jsonify(ok=False, error=f"Failed to fetch URL: {str(e)[:200]}"), 502
+
+    path_name = os.path.basename(urllib.parse.urlsplit(final_url).path) or "remote_media"
+    path_name = re.sub(r"[^A-Za-z0-9._-]", "_", path_name)[:120] or "remote_media"
+    ext = os.path.splitext(path_name)[1].lower()
+    is_media_ct = ctype.startswith(("image/", "audio/", "video/"))
+    if not is_media_ct and not (ctype in ("", "application/octet-stream", "binary/octet-stream") and ext in MEDIA_EXTS):
+        return jsonify(ok=False, error=f"URL returned '{ctype or 'unknown'}' instead of a direct image, audio, or video file"), 415
+
+    if ext not in MEDIA_EXTS and is_media_ct:
+        guessed = mimetypes.guess_extension(ctype) or ""
+        if guessed:
+            path_name += guessed
+
+    return Response(
+        b"".join(chunks),
+        mimetype=ctype or "application/octet-stream",
+        headers={"X-Synthshield-Filename": path_name},
+    )
+
+
 @app.post("/api/c2pa")
 def c2pa():
-    """Presence check only: looks for a C2PA / JUMBF manifest store in the file bytes.
-    It does NOT validate signatures or certificate chains."""
+    """Inspect C2PA / JUMBF markers and perform cryptographic signature verification via c2pa-python."""
     f = request.files.get("file")
     if f is None:
         return jsonify(ok=False, error="no file"), 400
-    markers = {b"c2pa": False, b"jumb": False, b"contentauth": False, b"c2pa.claim": False}
-    tail = b""
-    size = 0
-    while True:
-        chunk = f.stream.read(4 * 1024 * 1024)
-        if not chunk:
-            break
-        size += len(chunk)
-        buf = tail + chunk
-        for mk in markers:
-            if not markers[mk] and mk in buf:
-                markers[mk] = True
-        tail = buf[-16:]
+    raw = f.read()
+    size = len(raw)
+    markers = {mk: (mk in raw) for mk in (b"c2pa", b"jumb", b"contentauth", b"c2pa.claim")}
     found = markers[b"c2pa"] or markers[b"jumb"]
+
+    crypto = _extract_c2pa_details(raw, mime_hint=f.mimetype or None)
+    if crypto.get("has_manifest"):
+        found = True
+        v_state = crypto.get("validation_state") or "Unknown"
+        note = f"Cryptographic verification completed via c2pa-python (state: {v_state})."
+    elif crypto.get("available"):
+        note = (
+            f"Verification error: {crypto['error']}" if crypto.get("error")
+            else "No valid C2PA manifest store found via c2pa-python."
+        )
+    else:
+        note = "Marker presence only (install c2pa-python for cryptographic signature verification)."
+
     return jsonify(
-        ok=True, filename=f.filename, bytes=size, manifest_found=found,
+        ok=True,
+        filename=f.filename,
+        bytes=size,
+        manifest_found=found,
         markers=[mk.decode() for mk, v in markers.items() if v],
-        note="Marker presence only. Signature / certificate-chain validation is not performed here "
-             "(use c2patool or a Content Credentials verifier for that).",
+        c2pa=crypto,
+        note=note,
     )
 
 

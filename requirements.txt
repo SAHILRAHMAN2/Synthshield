@@ -7,3 +7,4 @@ pillow
 librosa
 soundfile
 scipy
+c2pa-python

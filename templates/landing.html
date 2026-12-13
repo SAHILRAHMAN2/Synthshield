@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SYNTHSHIELD // Multi-Modal Deepfake Forensics</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='11') }}">
+</head>
+<body class="landing-body">
+<div class="ambient-bg" aria-hidden="true">
+  <div class="orb o1"></div>
+  <div class="orb o2"></div>
+  <div class="orb o3"></div>
+</div>
+
+<!-- Sticky / Glass Navigation Header -->
+<header class="landing-nav-wrap">
+  <nav class="panel landing-nav">
+    <a href="{{ url_for('index') }}" class="ln-brand">
+      <span class="ln-mark">&#9670;</span>
+      <span class="ln-name">SYNTH<span>SHIELD</span></span>
+    </a>
+    <div class="ln-links">
+      <a href="#how-to-use">How To Use</a>
+      <a href="#detection-grid">Detection</a>
+      <a href="#features">Features</a>
+      <a href="#deep-analysis">Forensics</a>
+      <a href="#audiences">Who Uses It</a>
+    </div>
+    <div class="landing-top-right">
+      <label class="glass-ctrl" title="Adjust Liquid Glass blur, translucency, and edge shine">
+        <span>Glass</span>
+        <input id="glassSlider" type="range" min="0" max="100" value="55">
+        <b id="glassPct">55%</b>
+      </label>
+      <button class="btn theme-btn" id="btnTheme" title="Switch Cream / Obsidian Glass theme">Obsidian</button>
+      <a href="{{ url_for('detect') }}" class="btn primary">Launch &rarr;</a>
+    </div>
+  </nav>
+</header>
+
+<main class="landing-main">
+  <!-- HERO SECTION -->
+  <section class="panel landing-hero">
+    <div class="landing-logo-box">
+      <svg width="96" height="96" viewBox="0 0 120 120" fill="none" aria-label="SynthShield Logo">
+        <defs>
+          <linearGradient id="shieldGrad" x1="20" y1="12" x2="100" y2="108" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#06b6d4"/>
+            <stop offset="55%" stop-color="#0891b2"/>
+            <stop offset="100%" stop-color="#0d9488"/>
+          </linearGradient>
+          <linearGradient id="diamondGrad" x1="42" y1="34" x2="78" y2="80" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.30"/>
+            <stop offset="100%" stop-color="#0891b2" stop-opacity="0.14"/>
+          </linearGradient>
+        </defs>
+        <path class="logo-ring"
+          d="M60 12 L98 26 V56 C98 81 81 99 60 108 C39 99 22 81 22 56 V26 Z"
+          fill="url(#diamondGrad)" stroke="url(#shieldGrad)" stroke-width="3.2" stroke-linejoin="round"/>
+        <path d="M60 30 L82 57 L60 84 L38 57 Z"
+          fill="rgba(255,252,245,0.68)" stroke="#0891b2" stroke-width="2" stroke-linejoin="round"/>
+        <line class="logo-scan" x1="42" y1="57" x2="78" y2="57" stroke="#06b6d4" stroke-width="2.2" stroke-linecap="round"/>
+        <path class="logo-wave"
+          d="M32 57 H44 L49 47 L55 67 L60 44 L65 68 L71 49 L76 57 H88"
+          stroke="#0b6174" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+
+    <div class="landing-head">
+      <h1 class="landing-title">SYNTH<span>SHIELD</span></h1>
+      <span class="ver-pill">v3.2</span>
+    </div>
+
+    <p class="landing-sub">
+      Multi-modal local deepfake detection &amp; visual forensics across images, video, and voice — 100% private on your device.
+    </p>
+
+    <div class="landing-pills">
+      <span class="pill img">Image · XceptionNet</span>
+      <span class="pill vid">Video · EfficientNet-B0</span>
+      <span class="pill aud">Audio · LCNN-LFCC</span>
+    </div>
+
+    <div class="landing-cta">
+      <a href="{{ url_for('detect') }}" class="launch-btn" id="btnLaunch">
+        <span>Launch Detector</span>
+        <span aria-hidden="true" class="arrow">&rarr;</span>
+      </a>
+      <div class="landing-foot">No cloud upload · Local PyTorch CPU/GPU inference · Instant forensic reports</div>
+    </div>
+  </section>
+
+  <!-- SECTION 1: HOW TO USE -->
+  <section class="l-sec" id="how-to-use">
+    <div class="l-sec-head">
+      <span class="l-badge">&#10022; How To Use</span>
+      <h2>How To Use SynthShield?</h2>
+    </div>
+    <div class="how-grid">
+      <div class="panel l-card step-card">
+        <div class="step-ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg></div>
+        <h3>Upload Your Media</h3>
+        <p>Drag and drop images, audio, or videos, pick a mixed batch, paste a direct media URL, or start your live webcam.</p>
+      </div>
+      <div class="panel l-card step-card featured">
+        <div class="step-ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></div>
+        <h3>Instant Analysis</h3>
+        <p>XceptionNet, EfficientNet-B0, and LCNN-LFCC inspect spatial artifacts, temporal flicker, and voice spectra locally in real time.</p>
+      </div>
+      <div class="panel l-card step-card">
+        <div class="step-ico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></div>
+        <h3>Get Your Score</h3>
+        <p>View calibrated probability gauges, Grad-CAM heatmaps, FFT spectra, C2PA signatures, and exportable forensic reports.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 2: MULTI-MODAL COVERAGE (2x5 GRID) -->
+  <section class="l-sec" id="detection-grid">
+    <div class="l-sec-head">
+      <span class="l-badge">&#10022; Advanced AI Detection Technology</span>
+      <h2>Detects Manipulations Across Media</h2>
+      <p class="l-sec-sub">SynthShield combines deep neural detectors and signal-level forensics to spot synthetic and altered media across modalities.</p>
+    </div>
+    <div class="gen-grid">
+      <div class="panel gen-tile"><div class="gen-ico c1">&#9673;</div><span>Face Swaps</span></div>
+      <div class="panel gen-tile"><div class="gen-ico c2">&#9835;</div><span>Voice Cloning</span></div>
+      <div class="panel gen-tile"><div class="gen-ico c3">&#9678;</div><span>Lip-Sync Forgeries</span></div>
+      <div class="panel gen-tile"><div class="gen-ico c4">&#9654;</div><span>Temporal Flicker</span></div>
+      <div class="panel gen-tile"><div class="gen-ico c5">&#9635;</div><span>Jaw &amp; Neck Seams</span></div>
+      <div class="panel gen-tile"><div class="gen-ico c6">&#8776;</div><span>FFT Spectral Peaks</span></div>
+      <div class="panel gen-tile"><div class="gen-ico c1">&#10040;</div><span>Diffusion Artifacts</span></div>
+      <div class="panel gen-tile"><div class="gen-ico c3">&#9829;</div><span>rPPG Pulse Gaps</span></div>
+      <div class="panel gen-tile"><div class="gen-ico c2">&#8644;</div><span>Audio-Video Desync</span></div>
+      <div class="panel gen-tile"><div class="gen-ico c4">&#10003;</div><span>C2PA Provenance</span></div>
+    </div>
+    <div class="panel gen-banner">
+      Analyzed locally across <b>Image (XceptionNet)</b>, <b>Video (EfficientNet-B0)</b>, and <b>Audio (LCNN-LFCC)</b>
+    </div>
+  </section>
+
+  <!-- SECTION 3: KEY FEATURES (3x2 GRID) -->
+  <section class="l-sec" id="features">
+    <div class="l-sec-head">
+      <span class="l-badge">&#10022; Unique Features</span>
+      <h2>Key Features of SynthShield</h2>
+    </div>
+    <div class="feat-grid">
+      <div class="panel l-card feat-card">
+        <div class="feat-ico p1"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
+        <h3>100% Free &amp; Local Privacy</h3>
+        <p>Runs locally on your CPU or GPU with zero scan limits, subscriptions, or cloud uploads of sensitive media.</p>
+      </div>
+      <div class="panel l-card feat-card">
+        <div class="feat-ico p2"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></div>
+        <h3>Instant Multi-Modal Results</h3>
+        <p>Get calibrated fake-probability scores in seconds across images, videos, audio clips, and live camera streams.</p>
+      </div>
+      <div class="panel l-card feat-card">
+        <div class="feat-ico p3"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></div>
+        <h3>Explainable Visual Overlays</h3>
+        <p>Inspect Grad-CAM facial attention heatmaps, Laplacian pixel discontinuity, temporal noise, and 2D FFT spectra.</p>
+      </div>
+      <div class="panel l-card feat-card">
+        <div class="feat-ico p4"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg></div>
+        <h3>Mixed-Media Batch Queue</h3>
+        <p>Drop or select images, audio, and video files together in one batch and track per-file verdicts automatically.</p>
+      </div>
+      <div class="panel l-card feat-card">
+        <div class="feat-ico p5"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg></div>
+        <h3>Biometrics &amp; A/V Desync</h3>
+        <p>Tracks eye-blink cadence, forehead rPPG pulse strength, and mouth-motion vs. audio envelope alignment.</p>
+      </div>
+      <div class="panel l-card feat-card">
+        <div class="feat-ico p6"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg></div>
+        <h3>Cryptographic C2PA Check</h3>
+        <p>Verifies embedded Content Credentials manifests, signer issuers, timestamps, and generator assertions via c2pa-python.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 4: DEEP FORENSICS SPOTLIGHT (SPLIT SHOWCASE) -->
+  <section class="l-sec split-sec" id="deep-analysis">
+    <div class="split-left">
+      <span class="l-badge">&#10022; Multi-Modal Forensics</span>
+      <h2>Deep Pixel, Audio &amp; Provenance Analysis</h2>
+      <p>
+        Go beyond a single opaque percentage. SynthShield inspects facial regions with XceptionNet Grad-CAM, tracks frame consistency via EfficientNet-B0, evaluates voice tracks with LCNN-LFCC, and checks C2PA cryptographic signatures—giving you transparent evidence you can export as HTML, JSON, or CSV.
+      </p>
+      <a href="{{ url_for('detect') }}" class="launch-btn compact">
+        <span>Open Forensic Studio</span>
+        <span aria-hidden="true" class="arrow">&rarr;</span>
+      </a>
+    </div>
+
+    <div class="split-right">
+      <div class="panel showcase-frame">
+        <div class="mini-gauge-card tl">
+          <svg viewBox="0 0 100 60" class="mini-arc"><path d="M12 52 A38 38 0 0 1 88 52" fill="none" stroke="rgba(148,163,184,.28)" stroke-width="9" stroke-linecap="round"/><path d="M12 52 A38 38 0 0 1 78 24" fill="none" stroke="#0891b2" stroke-width="9" stroke-linecap="round"/></svg>
+          <div class="mg-num">88%</div>
+          <div class="mg-lbl">Face Swap Artifact</div>
+          <div class="mg-tag"><i class="dot cy"></i> XceptionNet · Grad-CAM</div>
+        </div>
+
+        <div class="mini-gauge-card tr">
+          <svg viewBox="0 0 100 60" class="mini-arc"><path d="M12 52 A38 38 0 0 1 88 52" fill="none" stroke="rgba(148,163,184,.28)" stroke-width="9" stroke-linecap="round"/><path d="M12 52 A38 38 0 0 1 85 41" fill="none" stroke="#0d9488" stroke-width="9" stroke-linecap="round"/></svg>
+          <div class="mg-num">12%</div>
+          <div class="mg-lbl">Authentic Voice</div>
+          <div class="mg-tag"><i class="dot ok"></i> LCNN-LFCC · 16 kHz</div>
+        </div>
+
+        <div class="showcase-media">
+          <div class="sm-scan"></div>
+          <div class="sm-grid"></div>
+          <div class="sm-pill">SYNTHSHIELD FORENSIC PIPELINE</div>
+          <div class="sm-sub">Grad-CAM · 2D FFT · rPPG · C2PA</div>
+        </div>
+
+        <div class="mini-gauge-card br">
+          <svg viewBox="0 0 100 60" class="mini-arc"><path d="M12 52 A38 38 0 0 1 88 52" fill="none" stroke="rgba(148,163,184,.28)" stroke-width="9" stroke-linecap="round"/><path d="M12 52 A38 38 0 0 1 68 18" fill="none" stroke="#d97706" stroke-width="9" stroke-linecap="round"/></svg>
+          <div class="mg-num">C2PA</div>
+          <div class="mg-lbl">Signature &amp; Assertions</div>
+          <div class="mg-tag"><i class="dot warn"></i> c2pa-python Verified</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SECTION 5: WHO CAN USE (2x2 GRID) -->
+  <section class="l-sec" id="audiences">
+    <div class="l-sec-head left-align">
+      <span class="l-badge">&#10022; Made for Everyone</span>
+      <h2>Who Can Use SynthShield?</h2>
+    </div>
+    <div class="aud-grid">
+      <div class="panel l-card aud-card">
+        <div class="aud-ico blue"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/></svg></div>
+        <h3>Media &amp; Journalists</h3>
+        <p>Verify breaking photos, video clips, and voice recordings locally before publishing to stop synthetic misinformation.</p>
+      </div>
+      <div class="panel l-card aud-card">
+        <div class="aud-ico purple"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/></svg></div>
+        <h3>Creative Community</h3>
+        <p>Screen visual and audio assets, inspect C2PA Content Credentials, and export tamper-checked forensic reports.</p>
+      </div>
+      <div class="panel l-card aud-card">
+        <div class="aud-ico green"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg></div>
+        <h3>Educators &amp; Researchers</h3>
+        <p>Demonstrate Grad-CAM heatmaps, frequency-domain FFT peaks, and multi-modal deepfake detection in labs or coursework.</p>
+      </div>
+      <div class="panel l-card aud-card">
+        <div class="aud-ico amber"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div>
+        <h3>Individuals &amp; Teams</h3>
+        <p>Check suspicious voice notes, webcam calls, or social media clips privately without sending personal files to third-party servers.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- BOTTOM CTA -->
+  <section class="panel bottom-cta">
+    <div>
+      <h2>Ready to inspect your media?</h2>
+      <p>Launch the SynthShield studio to analyze images, audio, video, URLs, or live camera feeds.</p>
+    </div>
+    <a href="{{ url_for('detect') }}" class="launch-btn">
+      <span>Launch Detector</span>
+      <span aria-hidden="true" class="arrow">&rarr;</span>
+    </a>
+  </section>
+</main>
+
+<script>
+(() => {
+  const clamp = (v, a = 0, b = 100) => Math.min(b, Math.max(a, v));
+  function applyGlass(v, save = true) {
+    const val = clamp(Math.round(Number(v) || 0));
+    const t = val / 100, root = document.documentElement.style;
+    root.setProperty('--glass-blur', (4 + t * 24).toFixed(1) + 'px');
+    root.setProperty('--glass-sat', (110 + t * 85).toFixed(0) + '%');
+    root.setProperty('--glass-alpha', (0.86 - t * 0.42).toFixed(2));
+    root.setProperty('--glass-alpha-soft', (0.72 - t * 0.36).toFixed(2));
+    root.setProperty('--glass-shine', (0.30 + t * 0.65).toFixed(2));
+    root.setProperty('--glass-border', (0.30 + t * 0.55).toFixed(2));
+    root.setProperty('--glass-shadow', (0.05 + t * 0.11).toFixed(2));
+    const sl = document.getElementById('glassSlider'), lb = document.getElementById('glassPct');
+    if (sl) sl.value = String(val);
+    if (lb) lb.textContent = val + '%';
+    if (save) { try { localStorage.setItem('synthshield.glass', String(val)); } catch (e) {} }
+  }
+  function applyTheme(theme, save = true) {
+    const dark = theme === 'obsidian';
+    document.documentElement.setAttribute('data-theme', dark ? 'obsidian' : 'cream');
+    const btn = document.getElementById('btnTheme');
+    if (btn) btn.textContent = dark ? 'Cream' : 'Obsidian';
+    if (save) { try { localStorage.setItem('synthshield.theme', dark ? 'obsidian' : 'cream'); } catch (e) {} }
+  }
+  let init = 55, initTheme = 'cream';
+  try {
+    const saved = localStorage.getItem('synthshield.glass');
+    if (saved != null && saved !== '' && Number.isFinite(Number(saved))) init = Number(saved);
+    const savedTheme = localStorage.getItem('synthshield.theme');
+    if (savedTheme === 'obsidian' || savedTheme === 'cream') initTheme = savedTheme;
+  } catch (e) {}
+  const sl = document.getElementById('glassSlider');
+  if (sl) sl.addEventListener('input', e => applyGlass(e.target.value, true));
+  const tb = document.getElementById('btnTheme');
+  if (tb) tb.addEventListener('click', () => {
+    const cur = document.documentElement.getAttribute('data-theme') === 'obsidian' ? 'obsidian' : 'cream';
+    applyTheme(cur === 'obsidian' ? 'cream' : 'obsidian', true);
+  });
+  applyTheme(initTheme, false);
+  applyGlass(init, false);
+})();
+</script>
+</body>
+</html>

@@ -29,6 +29,7 @@ function resetSession() {
     eyeSig: [], blinks: [], closedStart: null, prevEye: null, firstFaceT: null,
     ppg: [], ppgY: null, pulse: { bpm: null, strength: null, score: null }, lastPpg: 0,
     gen: null, seam: null, regions: null, bio: null, bioNote: '',
+    mouthPrev: null, mouthSig: [], desync: null, desyncNote: '', lastDesync: 0, audFull: null,
     frames: 0, fpsT: performance.now(), fps: 0, ms: 0, busy: false, stopped: false,
     final: null, dbSavedFinal: false, lastDbSave: 0, audEnv: null, liveSpec: false,
     videoEnded: false, audioDone: false, onBatchDone: null,
@@ -389,6 +390,7 @@ $('#imgIn').onchange = e => { if (e.target.files.length) enqueueFiles(e.target.f
 $('#audIn').onchange = e => { if (e.target.files.length) enqueueFiles(e.target.files, 'audio'); e.target.value = ''; };
 $('#fileIn').onchange = e => { if (e.target.files.length) enqueueFiles(e.target.files, 'video'); e.target.value = ''; };
 $('#batchIn').onchange = e => { if (e.target.files.length) enqueueFiles(e.target.files, null, true); e.target.value = ''; };
+$('#btnUrl').onclick = openUrlModal;
 $('#btnStop').onclick = () => {
   if (Q.active) { cancelBatch(); return; }
   stopAll(); stage.style.aspectRatio = '16 / 9'; $('#idle').classList.remove('hidden');
@@ -515,6 +517,17 @@ async function analyzeFileAudio(file) {
     for (let b = 0; b < nb; b++) env[b] = env[b] / maxEnv;
     S.audEnv = env;
 
+    // 5 Hz RMS envelope for A/V desync correlation
+    const rmsStep = Math.max(1, Math.floor(buf.sampleRate * 0.2));
+    const rmsLen = Math.max(1, Math.floor(mono.length / rmsStep));
+    const rmsVals = new Float32Array(rmsLen);
+    for (let k = 0; k < rmsLen; k++) {
+      let s2 = 0, a = k * rmsStep, e = Math.min(mono.length, a + rmsStep), cnt = 0;
+      for (let i = a; i < e; i += 8) { s2 += mono[i] * mono[i]; cnt++; }
+      rmsVals[k] = cnt ? Math.sqrt(s2 / cnt) : 0;
+    }
+    S.audFull = { dt: 0.2, vals: rmsVals };
+
     if (!audioOK()) {
       if (S.mode === 'audio') $('#audioStageSub').textContent = 'Audio model not loaded — waveform only';
       doneAudio('Audio model not loaded');
@@ -613,6 +626,33 @@ function handleResult(j, t) {
     S.ppg.push({ t, g: g / (d.length / 4) }); while (S.ppg.length && S.ppg[0].t < t - 30) S.ppg.shift();
   } catch (e) {}
 
+  // mouth-region motion energy for A/V desync heuristic (video files)
+  if (S.mode === 'file' && !f.fallback) {
+    const mx = clamp(Math.round((f.x + f.w * 0.25) * W), 0, W - 4);
+    const my = clamp(Math.round((f.y + f.h * 0.62) * H), 0, H - 4);
+    const mw = Math.max(4, Math.min(Math.round(f.w * W * 0.50), W - mx));
+    const mh = Math.max(4, Math.min(Math.round(f.h * H * 0.26), H - my));
+    try {
+      const md = gctx.getImageData(mx, my, mw, mh).data;
+      const gw = 16, gh = 10, grid = new Float32Array(gw * gh);
+      for (let gy = 0; gy < gh; gy++) {
+        const sy = Math.min(mh - 1, Math.floor(gy * mh / gh));
+        for (let gx = 0; gx < gw; gx++) {
+          const sx = Math.min(mw - 1, Math.floor(gx * mw / gw));
+          const p4 = (sy * mw + sx) * 4;
+          grid[gy * gw + gx] = 0.299 * md[p4] + 0.587 * md[p4 + 1] + 0.114 * md[p4 + 2];
+        }
+      }
+      if (S.mouthPrev) {
+        let diff = 0;
+        for (let i = 0; i < grid.length; i++) diff += Math.abs(grid[i] - S.mouthPrev[i]);
+        S.mouthSig.push({ t, m: diff / (grid.length * 255) });
+        if (S.mouthSig.length > 180) S.mouthSig.shift();
+      }
+      S.mouthPrev = grid;
+    } catch (e) {}
+  }
+
   // timeline data
   const idx = Math.round(t * 5), c = cur(); if (c != null) S.bins.set(idx, c);
   const early = S.bins.get(idx - 8);
@@ -682,6 +722,63 @@ function ppgTick() {
   S.bio = ema(S.bio, blinkAnom == null ? pulseAnom : 0.5 * pulseAnom + 0.5 * blinkAnom, 0.4);
   S.bioNote = `pulse ${S.pulse.bpm.toFixed(0)} bpm (strength ${(strength * 100).toFixed(0)}%)` + (rate != null ? ` · blinks ${rate.toFixed(0)}/min` : ' · blink rate pending');
   if (!S.noBlinkFlagged && obs >= 25 && S.blinks.length === 0) { S.noBlinkFlagged = true; addFlag(tNow, 'No Blink >25s', 'bio'); }
+}
+
+function pearson(xs, ys) {
+  const n = xs.length;
+  if (n < 6) return null;
+  let mx = 0, my = 0;
+  for (let i = 0; i < n; i++) { mx += xs[i]; my += ys[i]; }
+  mx /= n; my /= n;
+  let num = 0, dx = 0, dy = 0;
+  for (let i = 0; i < n; i++) {
+    const a = xs[i] - mx, b = ys[i] - my;
+    num += a * b; dx += a * a; dy += b * b;
+  }
+  const den = Math.sqrt(dx * dy);
+  return den > 1e-8 ? num / den : null;
+}
+
+function audAt(t) {
+  if (!S.audFull || !S.audFull.vals.length) return 0;
+  const idx = clamp(Math.floor(t / S.audFull.dt), 0, S.audFull.vals.length - 1);
+  return S.audFull.vals[idx];
+}
+
+function desyncTick() {
+  if (S.mode !== 'file' || !S.audFull) return;
+  const now = performance.now();
+  if (now - S.lastDesync < 900) return;
+  S.lastDesync = now;
+  const sig = S.mouthSig;
+  if (sig.length < 10 || sig[sig.length - 1].t - sig[0].t < 3.5) return;
+
+  const ms = sig.map(s => s.m);
+  const a0 = sig.map(s => audAt(s.t));
+  let maxA = 0;
+  for (const v of a0) if (v > maxA) maxA = v;
+  if (maxA < 0.008) {
+    S.desync = 0.12;
+    S.desyncNote = 'silent / low-speech audio track';
+    return;
+  }
+  const r0 = pearson(ms, a0);
+  if (r0 == null) return;
+
+  let bestR = r0, bestLag = 0;
+  for (const lag of [-0.4, -0.2, 0.2, 0.4]) {
+    const r = pearson(ms, sig.map(s => audAt(s.t + lag)));
+    if (r != null && r > bestR) { bestR = r; bestLag = lag; }
+  }
+  let raw;
+  if (bestLag !== 0 && r0 < 0.22 && (bestR - r0) >= 0.18) {
+    raw = clamp(0.50 + (bestR - r0) * 1.4, 0, 1);
+    S.desyncNote = `~${Math.round(Math.abs(bestLag) * 1000)} ms A/V lag (r=${r0.toFixed(2)})`;
+  } else {
+    raw = clamp(0.55 - r0 * 0.75, 0.05, 0.92);
+    S.desyncNote = `mouth-audio sync r=${r0.toFixed(2)}`;
+  }
+  S.desync = ema(S.desync, raw, 0.35);
 }
 
 /* ====================================================================== overlay drawing */
@@ -771,21 +868,21 @@ function drawTimeline() {
   const ax = axis(), span = ax.t1 - ax.t0;
   { // track 1
     const { ctx, w, h } = fitCanvas($('#trkHeat')); ctx.clearRect(0, 0, w, h);
-    ctx.strokeStyle = '#e0d3bc'; ctx.lineWidth = 1; for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo(0, h * i / 4); ctx.lineTo(w, h * i / 4); ctx.stroke(); }
+    ctx.strokeStyle = 'rgba(212,196,168,0.55)'; ctx.lineWidth = 1; for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo(0, h * i / 4); ctx.lineTo(w, h * i / 4); ctx.stroke(); }
     const bw = Math.max(1, w * 0.2 / span + 0.5);
     for (let i = Math.ceil(ax.t0 * 5); i <= Math.floor(ax.t1 * 5); i++) {
       const p = S.bins.get(i); if (p == null) continue;
       ctx.fillStyle = heatCol(p); ctx.globalAlpha = 0.28; ctx.fillRect((i / 5 - ax.t0) / span * w, 0, bw, h);
       ctx.globalAlpha = 1; ctx.fillRect((i / 5 - ax.t0) / span * w, h - p * h, bw, p * h);
     }
-    ctx.globalAlpha = 1; ctx.setLineDash([4, 4]); ctx.strokeStyle = 'rgba(30,45,48,.35)'; ctx.beginPath(); ctx.moveTo(0, h * 0.5); ctx.lineTo(w, h * 0.5); ctx.stroke(); ctx.setLineDash([]);
+    ctx.globalAlpha = 1; ctx.setLineDash([4, 4]); ctx.strokeStyle = isDark() ? 'rgba(186,243,252,.28)' : 'rgba(30,45,48,.35)'; ctx.beginPath(); ctx.moveTo(0, h * 0.5); ctx.lineTo(w, h * 0.5); ctx.stroke(); ctx.setLineDash([]);
   }
   { // track 2
     const { ctx, w, h } = fitCanvas($('#trkFlags')); ctx.clearRect(0, 0, w, h); S.flagHits = [];
-    ctx.strokeStyle = '#d4c4a8'; ctx.beginPath(); ctx.moveTo(0, h - 8); ctx.lineTo(w, h - 8); ctx.stroke();
+    ctx.strokeStyle = isDark() ? 'rgba(148,226,238,.25)' : '#d4c4a8'; ctx.beginPath(); ctx.moveTo(0, h - 8); ctx.lineTo(w, h - 8); ctx.stroke();
     ctx.font = '600 9px JetBrains Mono, monospace';
     if (!S.flags.length) {
-      ctx.fillStyle = '#617173';
+      ctx.fillStyle = canvasTextCol(true);
       ctx.fillText(S.running || S.ended ? 'Monitoring frames — no artifact spikes flagged above 50%' : 'Facial artifact flags appear here when detected', 8, h / 2 + 2);
     }
     S.flags.forEach((fl, i) => {
@@ -794,7 +891,7 @@ function drawTimeline() {
       ctx.strokeStyle = col; ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, h - 8); ctx.stroke();
       ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x + 9, top + 4); ctx.lineTo(x, top + 8); ctx.fill();
       const lbl = `Frame ${fmt(fl.t)} ${fl.label}`; const tw = ctx.measureText(lbl).width;
-      const lx = x + 12 + tw > w ? x - 14 - tw : x + 12; ctx.fillStyle = '#1e2d30'; ctx.fillText(lbl, lx, top + 8);
+      const lx = x + 12 + tw > w ? x - 14 - tw : x + 12; ctx.fillStyle = canvasTextCol(false); ctx.fillText(lbl, lx, top + 8);
       S.flagHits.push({ x: x - 6, y: 0, w: 14 + tw + 6, h: h, fl });
     });
   }
@@ -804,30 +901,31 @@ function drawTimeline() {
     for (let k = 0; k < n; k++) {
       const t = ax.t0 + (k + 0.5) / n * span, ti = Math.round(t / 1.5);
       let e = S.thumbs.get(ti) || S.thumbs.get(ti - 1) || S.thumbs.get(ti + 1);
-      const x = k * tw; ctx.fillStyle = '#e6dac4'; ctx.fillRect(x + 1, 3, tw - 2, th);
+      const x = k * tw; ctx.fillStyle = glassCanvasBg(0.55); ctx.fillRect(x + 1, 3, tw - 2, th);
       if (e && e.img.complete) { ctx.drawImage(e.img, x + 1, 3, tw - 2, th); ctx.strokeStyle = heatCol(e.p); ctx.lineWidth = 2; ctx.strokeRect(x + 1, 3, tw - 2, th); }
     }
   }
   { // track 3 audio waveform fallback (when decoded and live spectrogram isn't scrolling)
     if (!S.liveSpec) {
       const { ctx, w, h } = fitCanvas($('#trkAudio'));
-      ctx.fillStyle = '#f4ede0'; ctx.fillRect(0, 0, w, h);
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = glassCanvasBg(0.85); ctx.fillRect(0, 0, w, h);
       if (S.audEnv && S.audEnv.length) {
         const n = S.audEnv.length, bw = w / n;
         for (let i = 0; i < n; i++) {
           const amp = Math.max(0.06, S.audEnv[i]), bh = amp * (h - 8);
-          ctx.fillStyle = '#0891b2'; ctx.globalAlpha = 0.72;
+          ctx.fillStyle = isDark() ? '#22d3ee' : '#0891b2'; ctx.globalAlpha = 0.72;
           ctx.fillRect(i * bw, (h - bh) / 2, Math.max(1, bw - 0.6), bh);
         }
         ctx.globalAlpha = 1;
       } else {
-        ctx.font = '600 9px JetBrains Mono, monospace'; ctx.fillStyle = '#617173';
+        ctx.font = '600 9px JetBrains Mono, monospace'; ctx.fillStyle = canvasTextCol(true);
         ctx.fillText(S.running && S.hasAudio ? 'Listening for audio signal…' : 'Audio waveform / live spectrogram appears here', 8, h / 2 + 3);
       }
     }
     const { ctx, w, h } = fitCanvas($('#trkAudioScore')); ctx.clearRect(0, 0, w, h);
     if (!S.audioSegs.length) {
-      ctx.font = '600 8px JetBrains Mono, monospace'; ctx.fillStyle = '#617173';
+      ctx.font = '600 8px JetBrains Mono, monospace'; ctx.fillStyle = canvasTextCol(true);
       ctx.fillText(S.running && audioOK() ? 'scanning audio windows…' : 'voice-clone score strip', 6, h - 3);
     } else {
       S.audioSegs.forEach(s => { if (s.t1 < ax.t0 || s.t0 > ax.t1) return;
@@ -846,13 +944,13 @@ function audioTick() {
   if (S.mode === 'file' && video.paused) return;
   if (S.mode === 'audio' && audioEl.paused) return;
   const ctx = c.getContext('2d');
-  if (c.width !== W || c.height !== H || !S.liveSpec) { c.width = W; c.height = H; ctx.fillStyle = '#f4ede0'; ctx.fillRect(0, 0, W, H); S.liveSpec = true; }
+  if (c.width !== W || c.height !== H || !S.liveSpec) { c.width = W; c.height = H; ctx.fillStyle = glassCanvasBg(0.95); ctx.fillRect(0, 0, W, H); S.liveSpec = true; }
   analyser.getByteFrequencyData(freq);
   const step = 2; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(c, -step, 0);
   const bins = Math.floor(freq.length * 0.6);
   for (let y = 0; y < H; y += 2) {
     const v = freq[Math.floor((1 - y / H) * (bins - 1))] / 255;
-    ctx.fillStyle = v < 0.03 ? '#f4ede0' : `hsl(${190 - v * 12},78%,${82 - v * 48}%)`; ctx.fillRect(W - step, y, step, 2);
+    ctx.fillStyle = v < 0.03 ? glassCanvasBg(0.95) : `hsl(${190 - v * 12},78%,${82 - v * 48}%)`; ctx.fillRect(W - step, y, step, 2);
   }
 }
 
@@ -894,21 +992,21 @@ function refBlink(t) { const ph = ((t % 3.8) + 3.8) % 3.8; return ph > 3.4 && ph
 function drawBio() {
   { const { ctx, w, h } = fitCanvas($('#bioGraph')); ctx.clearRect(0, 0, w, h);
     const now = nowT(), win = 20, t0 = now - win;
-    ctx.font = '600 9px JetBrains Mono, monospace'; ctx.fillStyle = '#617173';
+    ctx.font = '600 9px JetBrains Mono, monospace'; ctx.fillStyle = canvasTextCol(true);
     ctx.fillText('NATURAL BLINK PATTERN (reference ≈16/min)', 6, 11); ctx.fillText('MEASURED EYE-OPEN SIGNAL', 6, h / 2 + 8);
-    ctx.setLineDash([4, 3]); ctx.strokeStyle = '#0d9488'; ctx.lineWidth = 1.5; ctx.beginPath();
+    ctx.setLineDash([4, 3]); ctx.strokeStyle = isDark() ? '#2dd4bf' : '#0d9488'; ctx.lineWidth = 1.5; ctx.beginPath();
     for (let x = 0; x <= w; x += 2) { const y = 16 + (1 - refBlink(t0 + x / w * win)) * 0 + (refBlink(t0 + x / w * win) ? 0 : 22); x ? ctx.lineTo(x, 16 + (refBlink(t0 + x / w * win) ? 0 : 22)) : ctx.moveTo(x, y); }
     ctx.stroke(); ctx.setLineDash([]);
-    ctx.strokeStyle = '#0891b2'; ctx.lineWidth = 2; ctx.beginPath(); let first = true;
+    ctx.strokeStyle = isDark() ? '#22d3ee' : '#0891b2'; ctx.lineWidth = 2; ctx.beginPath(); let first = true;
     S.eyeSig.forEach(s => { if (s.t < t0) return; const x = (s.t - t0) / win * w, y = h / 2 + 16 + (s.v ? 0 : 22); if (first) { ctx.moveTo(x, y); first = false; } else ctx.lineTo(x, y); });
     ctx.stroke();
     ctx.fillStyle = '#d97706'; S.blinks.forEach(b => { if (b >= t0) ctx.fillRect((b - t0) / win * w - 1, h - 8, 3, 6); });
   }
   { const { ctx, w, h } = fitCanvas($('#ppgGraph')); ctx.clearRect(0, 0, w, h);
-    ctx.font = '600 9px JetBrains Mono, monospace'; ctx.fillStyle = '#617173'; ctx.fillText('rPPG (forehead green channel, detrended)', 6, 11);
+    ctx.font = '600 9px JetBrains Mono, monospace'; ctx.fillStyle = canvasTextCol(true); ctx.fillText('rPPG (forehead green channel, detrended)', 6, 11);
     if (S.ppgY) {
       const y = S.ppgY; let mx = 1e-6; for (const v of y) mx = Math.max(mx, Math.abs(v));
-      ctx.strokeStyle = '#0891b2'; ctx.lineWidth = 1.5; ctx.beginPath();
+      ctx.strokeStyle = isDark() ? '#22d3ee' : '#0891b2'; ctx.lineWidth = 1.5; ctx.beginPath();
       for (let i = 0; i < y.length; i++) { const px = i / (y.length - 1) * w, py = h / 2 + 6 - y[i] / mx * (h / 2 - 16); i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
       ctx.stroke();
     } else ctx.fillText('collecting… (needs ~10 s of a steady face)', 6, h / 2 + 6);
@@ -959,7 +1057,9 @@ function updateUI() {
   setCard('lip', S.ap, ms('audio') ? (S.audioNote || 'Audio model · LCNN-LFCC · voice only (lip-sync not checked)') : 'Audio model not loaded', ms('audio') ? (S.running ? 'LISTENING' : '—') : 'NOT LOADED');
   setCard('gen', S.vp, ms('video') ? 'Video model · EfficientNet-B0 · mean of last 8 frames' : 'Video model not loaded', ms('video') ? '—' : 'NOT LOADED');
   if (S.bio != null) setCard('bio', S.bio, 'Heuristic · ' + S.bioNote); else setCard('bio', null, S.running ? 'Calibrating… needs ~10 s of steady face' : 'Heuristic · needs ~10 s of video', S.running ? 'CALIBRATING' : '—');
-  setCard('sync', null, null, 'NOT CONNECTED');
+  if (S.desync != null) setCard('sync', S.desync, 'Heuristic · ' + S.desyncNote);
+  else if (S.mode === 'file') setCard('sync', null, S.running ? 'Calibrating… needs ~4 s of speech + face' : 'Heuristic · mouth motion vs. audio envelope', S.running ? 'CALIBRATING' : '—');
+  else setCard('sync', null, 'Video-only heuristic (requires video + audio track)', '—');
   // inspector
   const L = S.last;
   if (L) {
@@ -1019,7 +1119,7 @@ function summary() {
   return {
     overall_fake_probability: o, face_swap_cnn: S.p, generative_artifact_index_heuristic: S.gen, seam_discontinuity_heuristic: S.seam,
     video_model: S.vp, audio_model: S.ap, biological_inconsistency_heuristic: S.bio, pulse_bpm_est: S.pulse.bpm, blinks_total: S.blinks.length,
-    lip_sync_audio_clone: null, audio_video_desync: null,
+    lip_sync_audio_clone: null, audio_video_desync: S.desync,
   };
 }
 async function sha256(s) {
@@ -1056,7 +1156,7 @@ ${row('Voice clone (audio model)', s.audio_model, 'LCNN-LFCC on 6 s windows')}
 ${row('FFT artifact index', s.generative_artifact_index_heuristic, 'Heuristic FFT index (uncalibrated)')}
 ${row('Seam discontinuity', s.seam_discontinuity_heuristic, 'Heuristic jaw-band gradient ratio')}
 ${row('Biological inconsistency', s.biological_inconsistency_heuristic, 'Heuristic blink + rPPG pulse')}
-${row('Audio-video desync', null, 'Not connected')}</table>
+${row('Audio-video desync', s.audio_video_desync, 'Heuristic mouth motion vs. audio envelope')}</table>
 <h2>Flags (${S.flags.length})</h2>${S.flags.map(f => `<div class="flag"><img src="${f.snap}" alt=""><br>${fmt(f.t)} — ${f.label}</div>`).join('') || '<p>None.</p>'}
 <h2>Limitations</h2><p><small>This is an automated screening aid, not conclusive evidence. Face, video-frame and voice scores come from trained models (scaled so 0.5 = each model's decision threshold; the headline figure is their simple average); other indicators are uncalibrated heuristics. Webcam lighting, compression and head pose affect results. Findings should be verified by qualified forensic examiners.</small></p>`;
 }
@@ -1097,15 +1197,75 @@ $('#btnAnnotate').onclick = () => {
   c.getContext('2d').drawImage(vis.el, 0, 0, c.width, c.height); annotate(c.toDataURL('image/png'));
 };
 
+/* scan URL */
+function openUrlModal() {
+  const wrap = document.createElement('div');
+  wrap.className = 'url-form';
+  wrap.innerHTML = `<div class="dim">Paste a direct image, audio, or video URL (<code>http://</code> or <code>https://</code>). Flask fetches it locally into the analyzer.</div>
+    <input id="urlInput" class="url-input" type="url" placeholder="https://example.com/sample.mp4">
+    <div id="urlStatus" class="url-status"></div>
+    <div class="row"><button class="btn primary" id="urlGo" type="button">Fetch &amp; Analyze</button><button class="btn" id="urlCancel" type="button">Cancel</button></div>`;
+  openModal('Scan Media URL', wrap);
+  const inp = $('#urlInput', wrap), st = $('#urlStatus', wrap), go = $('#urlGo', wrap);
+  $('#urlCancel', wrap).onclick = closeModal;
+  const submit = async () => {
+    const url = (inp.value || '').trim();
+    if (!url) { st.textContent = 'Please enter a valid http(s) URL.'; return; }
+    go.disabled = true;
+    st.textContent = 'Downloading remote media…';
+    try {
+      const r = await fetch('/api/fetch_url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw new Error(j.error || `HTTP ${r.status}`);
+      }
+      const blob = await r.blob();
+      const fname = r.headers.get('X-Synthshield-Filename') || 'remote_media';
+      const file = new File([blob], fname, { type: blob.type || 'application/octet-stream' });
+      closeModal();
+      enqueueFiles([file]);
+      toast('Loaded remote media: ' + fname);
+    } catch (e) {
+      st.textContent = 'Error: ' + (e.message || e);
+      go.disabled = false;
+    }
+  };
+  go.onclick = submit;
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
+  setTimeout(() => inp.focus(), 40);
+}
+
 /* C2PA */
 $('#btnC2PA').onclick = async () => {
   if (!S.fileObj) { openModal('C2PA Provenance', '<pre>No media file loaded.\n\nLive camera streams carry no provenance manifest. Load or drop an image, audio, or video file, then run this check.</pre>'); return; }
-  openModal('C2PA Provenance', '<pre>Scanning file…</pre>');
+  openModal('C2PA Provenance', '<pre>Verifying manifest &amp; signatures…</pre>');
   const fd = new FormData(); fd.append('file', S.fileObj);
   try {
     const j = await (await fetch('/api/c2pa', { method: 'POST', body: fd })).json();
-    $('#mBody').innerHTML = `<pre>${j.filename}\n${(j.bytes / 1048576).toFixed(1)} MB scanned\n\nC2PA / JUMBF manifest markers: <b>${j.manifest_found ? 'FOUND (' + j.markers.join(', ') + ')' : 'NOT FOUND'}</b>\n\n${j.note}</pre>`;
-  } catch (e) { $('#mBody').innerHTML = '<pre>Scan failed: ' + e.message + '</pre>'; }
+    const c = j.c2pa || {};
+    const lines = [
+      `${esc(j.filename)}`,
+      `${(j.bytes / 1048576).toFixed(2)} MB scanned`,
+      '',
+      `Manifest / Markers: ${j.manifest_found ? 'FOUND' : 'NOT FOUND'}${j.markers && j.markers.length ? ' (' + esc(j.markers.join(', ')) + ')' : ''}`,
+    ];
+    if (c.has_manifest) {
+      const sig = c.signer || {};
+      lines.push(`Validation State : ${esc(c.validation_state || 'Unknown')}`);
+      if (c.title) lines.push(`Asset Title      : ${esc(c.title)}`);
+      if (c.generator) lines.push(`Claim Generator  : ${esc(c.generator)}`);
+      if (sig.issuer || sig.common_name) lines.push(`Signer / Issuer  : ${esc([sig.common_name, sig.issuer].filter(Boolean).join(' · '))}`);
+      if (sig.time) lines.push(`Signed At        : ${esc(sig.time)}`);
+      lines.push(`Manifest Storage : ${c.embedded ? 'Embedded' : ('Remote: ' + esc(c.remote_url || 'yes'))}`);
+      if (c.assertions && c.assertions.length) lines.push(`Assertions       : ${esc(c.assertions.join(', '))}`);
+    }
+    lines.push('', esc(j.note || ''));
+    $('#mBody').innerHTML = `<pre>${lines.join('\n')}</pre>`;
+  } catch (e) { $('#mBody').innerHTML = '<pre>Scan failed: ' + esc(e.message) + '</pre>'; }
 };
 
 /* zoom inspector crops */
@@ -1134,6 +1294,7 @@ function detectionPayload() {
       flags: S.flags.map(f => ({ t: f.t, label: f.label, kind: f.kind, p: f.p })),
       pulse_bpm: S.pulse.bpm,
       blinks_total: S.blinks.length,
+      audio_video_desync: S.desync,
     },
   };
 }
@@ -1238,13 +1399,63 @@ if (mapNodes) {
   });
 }
 
+/* ====================================================================== liquid glass + theme */
+let glassVal = 55;
+const isDark = () => document.documentElement.getAttribute('data-theme') === 'obsidian';
+const canvasTextCol = (muted = true) => isDark() ? (muted ? '#8eb0b5' : '#e6f4f6') : (muted ? '#617173' : '#1e2d30');
+function glassCanvasBg(mul = 1) {
+  const t = glassVal / 100;
+  const a = clamp((0.55 - t * 0.25) * mul, 0.15, 0.92);
+  return isDark() ? `rgba(14,28,34,${a.toFixed(2)})` : `rgba(252,248,240,${a.toFixed(2)})`;
+}
+function applyTheme(theme, save = true) {
+  const dark = theme === 'obsidian';
+  document.documentElement.setAttribute('data-theme', dark ? 'obsidian' : 'cream');
+  const btn = $('#btnTheme');
+  if (btn) btn.textContent = dark ? 'Cream' : 'Obsidian';
+  if (save) { try { localStorage.setItem('synthshield.theme', dark ? 'obsidian' : 'cream'); } catch (e) {} }
+  S.liveSpec = false;
+  drawTimeline(); drawBio();
+}
+function applyGlass(v, save = true) {
+  glassVal = clamp(Math.round(Number(v) || 0), 0, 100);
+  const t = glassVal / 100, root = document.documentElement.style;
+  root.setProperty('--glass-blur', (4 + t * 24).toFixed(1) + 'px');
+  root.setProperty('--glass-sat', (110 + t * 85).toFixed(0) + '%');
+  root.setProperty('--glass-alpha', (0.86 - t * 0.42).toFixed(2));
+  root.setProperty('--glass-alpha-soft', (0.72 - t * 0.36).toFixed(2));
+  root.setProperty('--glass-shine', (0.30 + t * 0.65).toFixed(2));
+  root.setProperty('--glass-border', (0.30 + t * 0.55).toFixed(2));
+  root.setProperty('--glass-shadow', (0.05 + t * 0.11).toFixed(2));
+  const sl = $('#glassSlider'), lb = $('#glassPct');
+  if (sl) sl.value = String(glassVal);
+  if (lb) lb.textContent = glassVal + '%';
+  if (save) { try { localStorage.setItem('synthshield.glass', String(glassVal)); } catch (e) {} }
+  drawTimeline(); drawBio();
+}
+(() => {
+  let init = 55, initTheme = 'cream';
+  try {
+    const saved = localStorage.getItem('synthshield.glass');
+    if (saved != null && saved !== '' && Number.isFinite(Number(saved))) init = Number(saved);
+    const savedTheme = localStorage.getItem('synthshield.theme');
+    if (savedTheme === 'obsidian' || savedTheme === 'cream') initTheme = savedTheme;
+  } catch (e) {}
+  const sl = $('#glassSlider');
+  if (sl) sl.addEventListener('input', e => applyGlass(e.target.value, true));
+  const tb = $('#btnTheme');
+  if (tb) tb.addEventListener('click', () => applyTheme(isDark() ? 'cream' : 'obsidian', true));
+  applyTheme(initTheme, false);
+  applyGlass(init, false);
+})();
+
 /* ====================================================================== render loop + init */
 let lastTL = 0;
 function render(ts) {
   drawOverlay(); audioTick();
   liveAudioTick();
   if (ts - lastTL > 90) { drawTimeline(); drawBio(); lastTL = ts; }
-  if (ts - lastUI > 200) { ppgTick(); updateUI(); lastUI = ts; }
+  if (ts - lastUI > 200) { ppgTick(); desyncTick(); updateUI(); lastUI = ts; }
   requestAnimationFrame(render);
 }
 requestAnimationFrame(render);
