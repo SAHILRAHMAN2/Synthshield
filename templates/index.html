@@ -6,7 +6,7 @@
 <title>SYNTHSHIELD // Deepfake Detector &amp; Forensics</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='6') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='7') }}">
 </head>
 <body>
 
@@ -81,6 +81,8 @@
           <input type="file" id="audIn" accept="audio/*" multiple hidden>
           <label class="btn" for="fileIn">Load Video…</label>
           <input type="file" id="fileIn" accept="video/*" multiple hidden>
+          <label class="btn primary" for="batchIn" title="Select images, audio, and videos together in one batch">Batch Mix…</label>
+          <input type="file" id="batchIn" accept="image/*,audio/*,video/*" multiple hidden>
           <button class="btn" id="btnPlay" disabled>Pause</button>
           <button class="btn danger" id="btnStop" disabled>Stop</button>
           <span class="dim small" id="timeInfo">00:00</span>
@@ -89,6 +91,7 @@
           <div class="batch-top">
             <span id="batchTitle">BATCH QUEUE</span>
             <div class="batch-btns">
+              <label class="btn small-btn" for="batchIn" title="Add more images, audio, or videos to queue">+ Add Files</label>
               <button class="btn small-btn danger" id="btnBatchCancel">Cancel Batch</button>
               <button class="btn small-btn hidden" id="btnBatchClear">Dismiss</button>
             </div>
@@ -284,6 +287,6 @@
 <div class="toast hidden" id="toast"></div>
 <canvas id="grab" hidden></canvas>
 
-<script src="{{ url_for('static', filename='app.js', v='6') }}"></script>
+<script src="{{ url_for('static', filename='app.js', v='7') }}"></script>
 </body>
 </html>

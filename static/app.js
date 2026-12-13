@@ -104,10 +104,13 @@ function stopAll(keepData) {
   if (S.stream) S.stream.getTracks().forEach(t => t.stop());
   S.stream = null;
   try { video.pause(); } catch (e) {}
+  video.onerror = null; video.onloadedmetadata = null;
   video.srcObject = null;
   if (video.src) { URL.revokeObjectURL(video.src); video.removeAttribute('src'); video.load(); }
   try { audioEl.pause(); } catch (e) {}
+  audioEl.onloadedmetadata = null;
   if (audioEl.src) { URL.revokeObjectURL(audioEl.src); audioEl.removeAttribute('src'); audioEl.load(); }
+  previewImg.onload = null; previewImg.onerror = null;
   if (previewImg.src && previewImg.src.startsWith('blob:')) URL.revokeObjectURL(previewImg.src);
   previewImg.removeAttribute('src'); previewImg.classList.add('hidden');
   audioStage.classList.add('hidden');
@@ -151,14 +154,23 @@ function finishBatchItem(info) {
   cb(info || {});
 }
 
+const KIND_TAG = { image: 'IMG', audio: 'AUD', video: 'VID' };
+function batchCountsText() {
+  const c = { image: 0, audio: 0, video: 0 };
+  Q.items.forEach(it => { if (c[it.kind] != null) c[it.kind]++; });
+  return ['image', 'audio', 'video'].filter(k => c[k] > 0).map(k => `${c[k]} ${KIND_TAG[k]}`).join(' · ');
+}
+
 function renderBatch() {
   const bar = $('#batchBar'), list = $('#batchItems'), title = $('#batchTitle');
   if (!Q.items.length) { bar.classList.add('hidden'); return; }
   bar.classList.remove('hidden');
   const doneN = Q.items.filter(it => ['fake', 'real', 'done', 'error'].includes(it.status)).length;
+  const counts = batchCountsText();
+  const mixInfo = counts ? ` (${counts})` : '';
   title.textContent = Q.active
-    ? `BATCH QUEUE // ${Math.min(Q.idx + 1, Q.items.length)} OF ${Q.items.length} SCANNING`
-    : `BATCH COMPLETE // ${doneN} OF ${Q.items.length} ANALYZED`;
+    ? `BATCH QUEUE // ${Math.min(Q.idx + 1, Q.items.length)} OF ${Q.items.length} SCANNING${mixInfo}`
+    : `BATCH COMPLETE // ${doneN} OF ${Q.items.length} ANALYZED${mixInfo}`;
   $('#btnBatchCancel').classList.toggle('hidden', !Q.active);
   $('#btnBatchClear').classList.toggle('hidden', Q.active);
   list.innerHTML = Q.items.map(it => {
@@ -166,8 +178,9 @@ function renderBatch() {
       : it.status === 'queued' ? 'QUEUED'
       : it.status === 'cancelled' ? 'CANCELLED'
       : it.status === 'error' ? 'ERROR'
-      : it.score != null ? (it.score >= 0.5 ? `FAKE ${pct(it.score)}` : `REAL ${pct(1 - it.score)}`) : 'DONE';
-    return `<div class="bitem ${esc(it.status)}" title="${esc(it.file.name)}"><span class="bname">${esc(it.file.name)}</span><span class="bst">${esc(lbl)}</span></div>`;
+      : it.score != null ? (it.score >= 0.5 ? `FAKE ${pct(it.score)}` : `REAL ${pct(1 - it.score)}`) : (it.note || 'DONE');
+    const tag = KIND_TAG[it.kind] || 'FILE';
+    return `<div class="bitem ${esc(it.status)}" title="${esc(it.file.name)} (${esc(it.kind)})"><span class="bkind ${esc(it.kind)}">${tag}</span><span class="bname">${esc(it.file.name)}</span><span class="bst">${esc(lbl)}</span></div>`;
   }).join('');
 }
 
@@ -178,7 +191,8 @@ function runNextBatch(token) {
     renderBatch();
     const fakeN = Q.items.filter(x => x.status === 'fake').length;
     const realN = Q.items.filter(x => x.status === 'real').length;
-    toast(`Batch complete: ${fakeN} fake, ${realN} authentic`);
+    const errN = Q.items.filter(x => x.status === 'error').length;
+    toast(`Batch complete: ${fakeN} fake, ${realN} authentic` + (errN ? `, ${errN} error` : ''));
     return;
   }
   const item = Q.items[Q.idx];
@@ -188,6 +202,7 @@ function runNextBatch(token) {
     if (!Q.active || token !== Q.token) return;
     item.score = res && res.score != null ? res.score : null;
     item.error = res && res.error ? res.error : null;
+    item.note = res && res.note ? res.note : null;
     item.status = item.error ? 'error' : (item.score != null ? (item.score >= 0.5 ? 'fake' : 'real') : 'done');
     Q.idx++;
     renderBatch();
@@ -198,16 +213,16 @@ function runNextBatch(token) {
   else startFile(item.file, onDone);
 }
 
-function enqueueFiles(fileList, forcedKind = null) {
+function enqueueFiles(fileList, forcedKind = null, forceBatch = false) {
   const all = [...(fileList || [])];
   const valid = [];
   all.forEach(f => {
     const k = forcedKind || detectKind(f);
-    if (k) valid.push({ file: f, kind: k, status: 'queued', score: null, error: null });
+    if (k) valid.push({ file: f, kind: k, status: 'queued', score: null, error: null, note: null });
   });
-  if (!valid.length) { toast('Unsupported file type. Drop image, audio, or video files.'); return; }
+  if (!valid.length) { toast('Unsupported file type. Select or drop image, audio, or video files.'); return; }
   if (valid.length < all.length) toast(`Skipped ${all.length - valid.length} unsupported file(s)`);
-  if (valid.length === 1 && !Q.active) {
+  if (valid.length === 1 && !Q.active && !forceBatch) {
     Q.items = []; renderBatch();
     const { file, kind } = valid[0];
     if (kind === 'image') startImage(file);
@@ -236,6 +251,10 @@ function cancelBatch() {
 function startFile(file, onBatchDone = null) {
   stopAll(); resetSession();
   S.mode = 'file'; S.fileObj = file; S.fileName = file.name; S.onBatchDone = onBatchDone;
+  $('#idle').classList.add('hidden');
+  $('#btnStop').disabled = false; $('#btnPlay').disabled = true;
+  $('#fileName').textContent = 'Analysis: ' + S.fileName;
+  $('#audioNote').textContent = 'decoding video & audio…';
   const sid = S.sid;
   video.muted = !!onBatchDone;
   video.onerror = () => {
@@ -305,7 +324,7 @@ function startImage(file, onBatchDone = null) {
       else if (!onBatchDone) toast('No face detected in image');
       S.dbSavedFinal = true;
       saveDetection();
-      finishBatchItem({ score: S.final });
+      finishBatchItem({ score: S.final, note: S.p == null ? 'NO FACE' : null });
     } catch (e) {
       if (sid === S.sid) {
         S.ended = true;
@@ -369,6 +388,7 @@ $('#anyIn').onchange = e => { if (e.target.files.length) enqueueFiles(e.target.f
 $('#imgIn').onchange = e => { if (e.target.files.length) enqueueFiles(e.target.files, 'image'); e.target.value = ''; };
 $('#audIn').onchange = e => { if (e.target.files.length) enqueueFiles(e.target.files, 'audio'); e.target.value = ''; };
 $('#fileIn').onchange = e => { if (e.target.files.length) enqueueFiles(e.target.files, 'video'); e.target.value = ''; };
+$('#batchIn').onchange = e => { if (e.target.files.length) enqueueFiles(e.target.files, null, true); e.target.value = ''; };
 $('#btnStop').onclick = () => {
   if (Q.active) { cancelBatch(); return; }
   stopAll(); stage.style.aspectRatio = '16 / 9'; $('#idle').classList.remove('hidden');
@@ -547,6 +567,11 @@ async function analyzeFrame() {
   if (!r.ok || !j.ok) {
     S.stopped = true;
     showBanner('Analysis stopped: ' + (j.error || r.status) + (j.detail ? '\n' + j.detail : ''));
+    if (S.onBatchDone) {
+      try { video.pause(); } catch (e) {}
+      S.ended = true; S.videoEnded = true;
+      finishBatchItem({ error: j.error || 'Video analysis failed' });
+    }
     return;
   }
   handleResult(j, t);
